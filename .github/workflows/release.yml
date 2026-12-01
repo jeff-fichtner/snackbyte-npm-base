@@ -55,7 +55,8 @@ jobs:
         with:
           fetch-depth: 0 # full history and tags: the derivation refuses a shallow clone
 
-      # Nothing to release when this version's tag already sits on an earlier commit of
+      # Nothing to release when this version's tag (v<version> plus the branch's tagSuffix
+      # from environments.json, as the Action derives it) already sits on an earlier commit of
       # this branch and the version is out: on npm for a public package, or tagged at all
       # for a private one (a tag is the whole of its release). Every other case goes on to
       # the Action, whose exists-guard refuses a collision loudly.
@@ -65,7 +66,8 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           private="$(node -p "require('./package.json').private === true")"
           echo "private=${private}" >> "$GITHUB_OUTPUT"
-          tag="v${version}"
+          suffix="$(node -p "const e = require('./environments.json').environments.find((c) => c.branch === process.env.GITHUB_REF_NAME); if (!e) throw new Error('release.yml ran on ' + process.env.GITHUB_REF_NAME + ', which has no row in environments.json'); e.tagSuffix")"
+          tag="v${version}${suffix}"
           if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null \
             && git merge-base --is-ancestor "${tag}" HEAD; then
             if [ "${private}" = "true" ] \
@@ -112,10 +114,6 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           cache: npm
-
-      # Trusted publishing needs npm >= 11.5; the npm bundled with a Node release may be
-      # older. Cheap, and it tracks npm's own OIDC support.
-      - run: npm install -g npm@latest
 
       # prepublishOnly builds (ts mode) and runs check:all, so the dev dependencies install.
       - run: npm ci && npm publish --access public
