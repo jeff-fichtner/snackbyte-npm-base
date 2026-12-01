@@ -58,7 +58,7 @@ A merge that does not bump the version (docs, a chore, a Dependabot update) rele
 nothing: its version is already tagged on an earlier commit and on npm, so the run
 says so in a notice and ends green. Bump in the merge you mean to release.
 
-The guard against re-releasing stays: a version whose tag already exists on another
+The guard against re-releasing: a version whose tag already exists on another
 line of history, or whose tag exists but never reached npm, makes the action **fail
 loudly** without publishing. Bump and merge again.
 
@@ -79,9 +79,12 @@ Then release the fix as a new version by step 3.
 would stand behind. A pre-release goes to another tag:
 
 - Add a channel row to `environments.json` — e.g. `{ "name": "next", "branch": "next",
-"tagSuffix": "-next", "isPublicFace": false, "noindex": true }` — and create the branch.
+"tagSuffix": "-next", "isPublicFace": false, "noindex": true }` — create the branch,
+  and add it to `release.yml`'s `on.push.branches`.
 - The action then tags `v<version>-next` for pushes to that branch; give the workflow's
-  publish step `--tag next` for that channel so it never becomes `latest`.
+  publish step `--tag next` for that channel so it never becomes `latest`. The look-up
+  step reads the same `tagSuffix`, so a merge to that branch with no new version stays
+  green there too.
 
 ## 6. When a run fails after the tag exists
 
