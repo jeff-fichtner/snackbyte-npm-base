@@ -101,8 +101,9 @@ jobs:
 ```
 
 If the repository already has a root `ci.yml` for the sibling, add this package's
-lockfile to its `cache-dependency-path` and its two steps to the existing job, under the
-name it already has. Don't add a second workflow or job.
+lockfile to its `cache-dependency-path` and its two steps to the existing job. Keep that
+job; if it isn't named `validate (merge gate)`, rename it and update the required check
+in branch protection in the same change. Don't add a second workflow or job.
 
 ## The release: `release-<name>.yml`
 
@@ -132,7 +133,7 @@ jobs:
           fetch-depth: 0
       - id: pkg
         run: | # as in release.yml, with the tag carrying the prefix:
-          tag="<name>-v${version}" # 6
+          tag="<name>-v${version}${suffix}" # 6
       - if: steps.pkg.outputs.released != 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -170,9 +171,11 @@ jobs:
 4. The cache key is the package's own lockfile, in both jobs.
 5. Both paths are resolved from the checkout root. Omit `package-json:` and the action
    reads the root file and publishes the wrong version.
-6. Tags become `<name>-v<version>`; the app beside it keeps the bare `v…` namespace. The
-   look-up reads the same prefixed tag, or it never finds the release and every merge
-   without a bump fails on the action's exists-guard.
+6. Tags become `<name>-v<version>` (plus the channel's `tagSuffix`); the app beside it
+   keeps the bare `v…` namespace. The look-up reads the same prefixed tag, or it never
+   finds the release and every merge without a bump fails on the action's exists-guard.
+   Its `suffix` comes from the package's own `environments.json`, which `working-directory`
+   makes `./environments.json`.
 7. **The checks run again before the tag.** The merge's required check ran against the
    base the pull request had then; a sibling merged since can break this package on
    `main` with every check green. `npm ci && npm run check:all` in the tagging job,

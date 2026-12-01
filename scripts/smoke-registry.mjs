@@ -13,9 +13,11 @@
  * Verdaccio 6 disables self-registration, so the scope is `publish: $anonymous`, and a
  * dummy token for the local registry goes in a PROJECT-LOCAL .npmrc — git-ignored — which
  * this script deletes on exit, success or failure, so it can never redirect a real
- * publish. The publish and the install both name the local registry on the command line:
- * an `npm_config_registry` in the environment outranks a project .npmrc, and would
- * otherwise send this publish to whatever registry it names.
+ * publish. The publish and the install both name the local registry on the command line,
+ * as `--registry` and as `--<scope>:registry`: an `npm_config_registry` in the environment
+ * outranks a project .npmrc, and npm sends a scoped package to its scope's registry ahead
+ * of `--registry`, so a `<scope>:registry` line in a user or global npmrc, or in the
+ * environment, would otherwise send this publish to whatever registry it names.
  *
  * Each bin runs as `<bin> smoke` and must exit 0, unless package.json declares other
  * arguments: `"config": { "smokeBinArgs": ["--help"] }`.
@@ -32,6 +34,7 @@ const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const npmrc = join(root, '.npmrc');
 const binArgs = smokeBinArgs(pkg);
+const scope = pkg.name.startsWith('@') ? pkg.name.split('/')[0] : undefined;
 
 /**
  * The arguments each bin is run with: package.json `config.smokeBinArgs`, or `smoke`.
@@ -104,6 +107,9 @@ let failed = false;
 try {
   const port = await freePort();
   const registry = `http://localhost:${port}/`;
+  // the command-line flags that pin this package to the local registry
+  const registryFlags = [`--registry=${registry}`];
+  if (scope !== undefined) registryFlags.push(`--${scope}:registry=${registry}`);
 
   // 1. a registry that accepts anonymous publishes for our scope, has NO uplink for our
   //    scope (so nothing can fall through to the real registry), and proxies reads for
@@ -145,11 +151,13 @@ try {
 
   // 2. a dummy token for it, in a git-ignored project-local .npmrc. The registry line is
   //    a second guard for anything else run here; the publish below names it outright.
-  writeFileSync(npmrc, `registry=${registry}\n//localhost:${port}/:_authToken=smoke\n`);
+  const scopeLine = scope === undefined ? '' : `${scope}:registry=${registry}\n`;
+  writeFileSync(npmrc, `registry=${registry}\n${scopeLine}//localhost:${port}/:_authToken=smoke\n`);
 
-  // 3. the real publish code path — prepublishOnly runs here. `--registry` on the command
-  //    line outranks an npm_config_registry in the environment; the .npmrc does not.
-  run(npm, ['publish', '--access', 'public', '--registry', registry], root);
+  // 3. the real publish code path — prepublishOnly runs here. The registry flags on the
+  //    command line outrank an npm_config_registry or a scope registry set in the
+  //    environment or a user or global npmrc; the project .npmrc does not.
+  run(npm, ['publish', '--access', 'public', ...registryFlags], root);
   step(`published ${pkg.name}@${pkg.version} to the local registry (prepublishOnly ran)`);
 
   // 4. a fresh consumer installs it BY NAME from that registry
@@ -161,7 +169,7 @@ try {
   );
   run(
     npm,
-    ['install', `${pkg.name}@${pkg.version}`, '--registry', registry, '--no-audit', '--no-fund'],
+    ['install', `${pkg.name}@${pkg.version}`, ...registryFlags, '--no-audit', '--no-fund'],
     consumer,
   );
   step('installed by name from the local registry');
